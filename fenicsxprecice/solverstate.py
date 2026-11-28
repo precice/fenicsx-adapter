@@ -1,5 +1,10 @@
+from __future__ import annotations
+
+from dolfinx import fem
+
+
 class SolverState:
-    def __init__(self, u, t, n):
+    def __init__(self, u: fem.Function, t: float, n: int) -> None:
         """
         Solver state consists of a value u, associated time t and the timestep n
 
@@ -12,11 +17,11 @@ class SolverState:
         n : int
             Iteration number.
         """
-        self.u = u
-        self.t = t
-        self.n = n
+        self.u: fem.Function = u
+        self.t: float = t
+        self.n: int = n
 
-    def get_state(self):
+    def get_state(self) -> tuple[fem.Function, float, int]:
         """
         Returns the state variables value u, associated time t and timestep n
 
@@ -31,6 +36,6 @@ class SolverState:
         """
         return self.u.copy(), self.t, self.n
 
-    def print_state(self):
+    def print_state(self) -> None:
         u, t, n = self.get_state()
-        return print("u={u}, t={t}, n={n}".format(u=u, t=t, n=n))
+        print("u={u}, t={t}, n={n}".format(u=u, t=t, n=n))

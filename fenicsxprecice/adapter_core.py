@@ -2,18 +2,27 @@
 This module consists of helper functions used in the Adapter class. Names of the functions are self explanatory
 """
 
+from __future__ import annotations
+
+from collections.abc import Callable
 from dolfinx import fem, geometry, mesh as msh
 import numpy as np
+import numpy.typing as npt
 from enum import Enum
 import logging
 import copy
+from typing import Any
 from mpi4py import MPI
 
 logger = logging.getLogger(__name__)
 logger.setLevel(level=logging.INFO)
 
 
-def quantize_to_chunks(coords, digit_cutoff, chunk_digits=10):
+def quantize_to_chunks(
+    coords: npt.NDArray[np.float64],
+    digit_cutoff: int,
+    chunk_digits: int = 10,
+) -> npt.NDArray[np.int64]:
     """
     Quantize coordinates to fixed-point with digit_cutoff decimals,
     represented as int64 chunks of size chunk_digits.
@@ -54,7 +63,7 @@ def quantize_to_chunks(coords, digit_cutoff, chunk_digits=10):
     return chunks
 
 
-def unique_by_chunks(chunks):
+def unique_by_chunks(chunks: npt.NDArray[np.int64]) -> npt.NDArray[np.intp]:
     """
     Perform uniqueness over (dim × n_chunks) int64 keys.
 
@@ -82,7 +91,11 @@ def unique_by_chunks(chunks):
     return idx
 
 
-def round_by_chunks(chunks, digit_cutoff, chunk_digits=10):
+def round_by_chunks(
+    chunks: npt.NDArray[np.int64],
+    digit_cutoff: int,
+    chunk_digits: int = 10,
+) -> npt.NDArray[np.float64]:
     """
     Reconstruct rounded coordinates from chunk representation.
 
@@ -124,7 +137,11 @@ def round_by_chunks(chunks, digit_cutoff, chunk_digits=10):
     return coords
 
 
-def round_coordinates(coords, digit_cutoff, unique):
+def round_coordinates(
+    coords: npt.NDArray[np.float64],
+    digit_cutoff: int,
+    unique: bool,
+) -> npt.NDArray[np.float64]:
     """
     round the coordinates (coords) to avoid close points (i.e. those that are equal
     until the 8 decimal place) to be able to use rbf mapping
@@ -163,20 +180,20 @@ class Vertices:
     coordinates as defined in FEniCSx.
     """
 
-    def __init__(self):
-        self._ids = None
-        self._coordinates = None
+    def __init__(self) -> None:
+        self._ids: npt.NDArray[np.int_] | None = None
+        self._coordinates: npt.NDArray[np.float64] | None = None
 
-    def set_ids(self, ids):
+    def set_ids(self, ids: npt.NDArray[np.int_]) -> None:
         self._ids = ids
 
-    def set_coordinates(self, coords):
+    def set_coordinates(self, coords: npt.NDArray[np.float64]) -> None:
         self._coordinates = coords
 
-    def get_ids(self):
+    def get_ids(self) -> npt.NDArray[np.int_] | None:
         return self._ids
 
-    def get_coordinates(self):
+    def get_coordinates(self) -> npt.NDArray[np.float64] | None:
         return copy.deepcopy(self._coordinates)
 
 
@@ -205,7 +222,7 @@ class CouplingBoundaryInterpolation(Enum):
     USER = 2
 
 
-def determine_function_type(input_obj):
+def determine_function_type(input_obj: fem.FunctionSpace | fem.Function) -> FunctionType:
     """
     Determines if the function is scalar- or vector-valued based on rank evaluation.
 
@@ -224,6 +241,8 @@ def determine_function_type(input_obj):
             return FunctionType.SCALAR
         elif input_obj.num_sub_spaces >= 1:
             return FunctionType.VECTOR
+        else:
+            raise Exception("Error determining type of given dolfin FunctionSpace")
     elif isinstance(input_obj, fem.Function):
         input_fspace = input_obj.function_space
         if input_fspace.num_sub_spaces == 0:
@@ -236,7 +255,11 @@ def determine_function_type(input_obj):
         raise Exception("Error determining type of given dolfin FunctionSpace")
 
 
-def convert_fenicsx_to_precice(fenicsx_function, local_coords, digit_cutoff):
+def convert_fenicsx_to_precice(
+    fenicsx_function: fem.Function,
+    local_coords: npt.NDArray[np.float64],
+    digit_cutoff: int,
+) -> tuple[npt.NDArray[Any], dict[str, list[Any]]]:
     """
     Converts data of type dolfinx.Function into Numpy array for all x and y coordinates on the boundary.
 
@@ -265,8 +288,8 @@ def convert_fenicsx_to_precice(fenicsx_function, local_coords, digit_cutoff):
     # TODO: as long as the domain didn't change, we could store that tree somewhere
     bb_tree = geometry.bb_tree(mesh, mesh.geometry.dim)
 
-    cells = []
-    points = []
+    cells: list[Any] = []
+    points: list[Any] = []
 
     # Find cells whose bounding-box collide with the the points
     cell_candidates = geometry.compute_collisions_points(bb_tree, local_coords)
@@ -301,16 +324,20 @@ def convert_fenicsx_to_precice(fenicsx_function, local_coords, digit_cutoff):
     return np.array(precice_data), {"points": points, "cells": cells}
 
 
-def convert_fenicsx_to_precice_cached(fenicsx_function, cached_elements):
+def convert_fenicsx_to_precice_cached(
+    fenicsx_function: fem.Function,
+    cached_elements: dict[str, list[Any]],
+) -> npt.NDArray[Any]:
     precice_data = fenicsx_function.eval(cached_elements["points"], cached_elements["cells"])
     return np.array(precice_data)
 
 
 def get_fenicsx_interpolation_points(
-        function_space: fem.FunctionSpace,
-        coupling_boundary,
-        comm: MPI.Comm,
-        digit_cutoff: int):
+    function_space: fem.FunctionSpace,
+    coupling_boundary: Callable[[npt.NDArray[np.float64]], npt.NDArray[np.bool_]],
+    comm: MPI.Comm,
+    digit_cutoff: int,
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.int32], dict[int, set[tuple[float, ...]]]]:
     """
     Determines the interpolation points FEniCSx needs to interpolate the coupling boundary and the coordinates for the preCICE mesh.
 
@@ -339,15 +366,15 @@ def get_fenicsx_interpolation_points(
     query_function = fem.Function(function_space)
 
     # variables and function definition required for querying the coordinates FEniCSx needs
-    interpolation_coordinates = []
+    interpolation_coord_batches: list[npt.NDArray[np.float64]] = []
     vec_len = function_space.dofmap.bs
 
-    def query_coordinates(x):
-        # to avoid UnboundLocalError, interpolation_coordinates is an array to which x is appended to
-        interpolation_coordinates.append(np.transpose(copy.deepcopy(x)))
+    def query_coordinates(x: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+        # to avoid UnboundLocalError, interpolation_coord_batches is an array to which x is appended to
+        interpolation_coord_batches.append(np.transpose(copy.deepcopy(x)))
         # directly round and make each rounded coordinate unique to keep the code clean and to reduce memory consumption
-        interpolation_coordinates[-1] = round_coordinates(
-            interpolation_coordinates[-1], digit_cutoff=digit_cutoff, unique=True)
+        interpolation_coord_batches[-1] = round_coordinates(
+            interpolation_coord_batches[-1], digit_cutoff=digit_cutoff, unique=True)
         return np.zeros((vec_len, x.shape[1]))
 
     # determine process local cells that are on the coupling boundary
@@ -374,10 +401,11 @@ def get_fenicsx_interpolation_points(
     # get all interpolation points of owned domain
     query_function.interpolate(query_coordinates, owned_and_candidate_cells_local)
     # FEniCSx may call the callback in multiple batches; concatenate all of them before building the set
-    if interpolation_coordinates:
-        interpolation_coordinates = set(map(tuple, np.concatenate(interpolation_coordinates, axis=0)))
+    unique_coordinates: set[tuple[float, ...]]
+    if interpolation_coord_batches:
+        unique_coordinates = set(map(tuple, np.concatenate(interpolation_coord_batches, axis=0)))
     else:
-        interpolation_coordinates = set()
+        unique_coordinates = set()
 
     # to avoid creating an ill-posed mapping problem for preCICE (especially RBF mapping), equal coordinates used by multiple MPI ranks
     # must be determined and removed by all but one MPI rank.
@@ -385,24 +413,25 @@ def get_fenicsx_interpolation_points(
     # rule: if rankA and rankB use coordinate x and rankA < rankB, rankA keeps
     # x and rankB discards the coordinate, else rankB keeps x
 
-    # send interpolation points of complete boundary (interpolation_coordinates[0]) to higher ranks
+    # send interpolation points of complete boundary (unique_coordinates) to higher ranks
     # OR receive interpolation points that potentially need to be filtered out from lower ranks
 
     # TODO add persistent communication for performance increase?
 
-    duplicate_coordinates_per_rank = {}  # save the filtered coordinates per rank to reduce communication volume
+    # save the filtered coordinates per rank to reduce communication volume
+    duplicate_coordinates_per_rank: dict[int, set[tuple[float, ...]]] = {}
 
     for source_rank in range(comm_rank):
         interpolation_coordinates_from_source = comm.recv(source=source_rank)  # recv a set of tuples
         # save duplicates
-        duplicate_coordinates_per_rank[source_rank] = interpolation_coordinates & interpolation_coordinates_from_source
+        duplicate_coordinates_per_rank[source_rank] = unique_coordinates & interpolation_coordinates_from_source
         # filter out duplicates
-        interpolation_coordinates = interpolation_coordinates - interpolation_coordinates_from_source
+        unique_coordinates = unique_coordinates - interpolation_coordinates_from_source
 
     for dest_rank in range(comm_rank + 1, comm_size):
-        comm.send(interpolation_coordinates, dest_rank)
+        comm.send(unique_coordinates, dest_rank)
 
-    coordinates_to_send = {}
+    coordinates_to_send: dict[int, set[tuple[float, ...]]] = {}
     # receive coordinates that need to be communicated
     for source_rank in range(comm_size - 1, comm_rank, -1):
         # TODO if there is no duplicate coordinate between two ranks, there is no need to send an empty array
@@ -412,21 +441,22 @@ def get_fenicsx_interpolation_points(
         comm.send(duplicate_coordinates_per_rank[dest_rank], dest_rank)
 
     # convert set of tuples to numpy array; sort for a canonical, machine-independent ordering
-    interpolation_coordinates = np.array(sorted(interpolation_coordinates))
+    interpolation_coordinates = np.array(sorted(unique_coordinates))
     # no need to change coordinates_to_send as they need to be tuples anyways
 
     return interpolation_coordinates, owned_and_candidate_cells_local, coordinates_to_send
 
 
 def interpolate_boundary_function(
-        read_values: dict,
-        function_type: FunctionType,
-        values_to_send: dict,
-        boundary_function: fem.Function,
-        boundary_cells: list,
-        comm: MPI.Comm,
-        is_empty_rank: bool,
-        digit_cutoff: int):
+    read_values: dict[tuple[float, ...], Any] | None,
+    function_type: FunctionType,
+    values_to_send: dict[int, set[tuple[float, ...]]],
+    boundary_function: fem.Function,
+    boundary_cells: npt.NDArray[np.int32],
+    comm: MPI.Comm,
+    is_empty_rank: bool,
+    digit_cutoff: int,
+) -> None:
     """
     Interpolates the coupling boundary function at the specified cells.
 
@@ -454,6 +484,7 @@ def interpolate_boundary_function(
         for dest_rank in values_to_send.keys():
             comm.send(values_to_send[dest_rank], dest_rank)
     else:
+        assert read_values is not None
         # check if it is vector or scalar valued
         vector_length = 0
         if function_type is FunctionType.SCALAR:
@@ -478,7 +509,7 @@ def interpolate_boundary_function(
             read_values.update(value)
 
         # define the interpolation function
-        def interpolation_function(x):
+        def interpolation_function(x: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
             # truncation to smaller dimension not necessary because fenicsx coordinates are always 3D
             coords = np.transpose(x)
             coords = round_coordinates(coords, digit_cutoff, unique=False)

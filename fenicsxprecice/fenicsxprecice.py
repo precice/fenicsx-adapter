@@ -2,7 +2,12 @@
 FEniCSx - preCICE Adapter. API to help users couple FEniCS with other solvers using the preCICE library.
 :raise ImportError: if PRECICE_ROOT is not defined
 """
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any, NoReturn
 import numpy as np
+import numpy.typing as npt
 from .config import Config
 import logging
 import precice
@@ -11,6 +16,7 @@ from .adapter_core import determine_function_type, convert_fenicsx_to_precice, c
 from .solverstate import SolverState
 from .coupling_mesh import CouplingMesh
 from dolfinx import fem
+from mpi4py import MPI
 
 logger = logging.getLogger(__name__)
 logger.setLevel(level=logging.INFO)
@@ -35,9 +41,13 @@ class Adapter:
     NOTE: dolfinx.PointSource use only works in serial
     """
 
-    def __init__(self, mpi_comm, adapter_config_filename='precice-adapter-config.json',
-                 boundary_processing_mode=CouplingBoundaryInterpolation.ADAPTER,
-                 digit_cutoff=25):
+    def __init__(
+        self,
+        mpi_comm: MPI.Comm,
+        adapter_config_filename: str = 'precice-adapter-config.json',
+        boundary_processing_mode: CouplingBoundaryInterpolation = CouplingBoundaryInterpolation.ADAPTER,
+        digit_cutoff: int = 25,
+    ) -> None:
         """
         Constructor of Adapter class.
 
@@ -54,15 +64,15 @@ class Adapter:
             Specifies at which decimal place the coordinates are rounded. If boundary_processing_mode is set to USER, this variable is ignored
         """
 
-        self._config = Config(adapter_config_filename)
+        self._config: Config = Config(adapter_config_filename)
 
         # Setup up MPI communicator
-        self._comm = mpi_comm
+        self._comm: MPI.Comm = mpi_comm
 
         # set boundary processing mode
-        self.boundary_proc_mode = boundary_processing_mode
+        self.boundary_proc_mode: CouplingBoundaryInterpolation = boundary_processing_mode
 
-        self._participant = precice.Participant(
+        self._participant: precice.Participant = precice.Participant(
             self._config.get_participant_name(),
             self._config.get_config_file_name(),
             self._comm.Get_rank(),
@@ -70,41 +80,49 @@ class Adapter:
         )
 
         # FEniCSx related quantities
-        self._read_function_spaces = {}  # initialized later
-        self._write_function_spaces = {}  # initialized later
+        self._read_function_spaces: dict[str, fem.FunctionSpace] = {}  # initialized later
+        self._write_function_spaces: dict[str, fem.FunctionSpace] = {}  # initialized later
 
         # coupling mesh related quantities
-        self._fenicsx_vertices = {}
+        self._fenicsx_vertices: dict[str, Vertices] = {}
         # for ADAPTER interpolation
-        self._interpolation_cells = {}
-        self._precice_vertex_ids = {}
-        self._values_to_send = {}
-        self._digit_cutoff = digit_cutoff
+        self._interpolation_cells: dict[str, npt.NDArray[np.int32]] = {}
+        self._precice_vertex_ids: dict[str, npt.NDArray[np.int_]] = {}
+        self._values_to_send: dict[str, dict[int, set[tuple[float, ...]]]] = {}
+        self._digit_cutoff: int = digit_cutoff
 
         # read data related quantities (read data is read from preCICE and applied in FEniCSx)
-        self._read_function_types = {}  # stores whether read function is scalar or vector valued
-        self._write_function_types = {}  # stores whether write function is scalar or vector valued
+        # stores whether read function is scalar or vector valued
+        self._read_function_types: dict[str, FunctionType] = {}
+        # stores whether write function is scalar or vector valued
+        self._write_function_types: dict[str, FunctionType] = {}
 
         # Solver state used by the Adapter internally to handle checkpointing
-        self._checkpoint = None
+        self._checkpoint: SolverState | None = None
 
         # Necessary bools for enforcing proper control flow / warnings to user
-        self._first_advance_done = False
+        self._first_advance_done: bool = False
 
         # Determine type of coupling in initialization
-        self._coupling_types = {}
+        self._coupling_types: dict[str, CouplingMode] = {}
 
         # Problem dimension in FEniCSx
-        self._fenicsx_dims = None
-        self._empty_rank = True
+        self._fenicsx_dims: int | None = None
+        self._empty_rank: bool = True
 
         # Caching to avoid recomputation
-        self._conversion_cache = {}  # initialized later
+        self._conversion_cache: dict[str, dict[str, list[Any]]] = {}  # initialized later
 
-    def get_point_sources(self, data):
+    def get_point_sources(self, data: Any) -> NoReturn:
         raise Exception("PointSources are not implemented for the FEniCSx adapter.")
 
-    def read_data(self, mesh_name, read_data_name, dt, boundary_function=None):
+    def read_data(
+        self,
+        mesh_name: str,
+        read_data_name: str,
+        dt: float,
+        boundary_function: fem.Function | None = None,
+    ) -> dict[tuple[float, ...], Any] | None:
         """
         Read data from preCICE. Data is generated depending on the type of the read function (Scalar or Vector).
         For a scalar read function the data is a numpy array with shape (N) where N = number of coupling vertices
@@ -134,20 +152,22 @@ class Adapter:
         assert (self._coupling_types[mesh_name] is CouplingMode.UNI_DIRECTIONAL_READ_COUPLING or
                 CouplingMode.BI_DIRECTIONAL_COUPLING)
 
-        read_data = None
+        read_data: dict[tuple[float, ...], Any] | None = None
 
         if not self._empty_rank:
-            read_data = self._participant.read_data(
+            raw_read_data = self._participant.read_data(
                 mesh_name,
                 read_data_name,
                 self._precice_vertex_ids[mesh_name],
                 dt
             )
+            coords = self._fenicsx_vertices[mesh_name].get_coordinates()
+            assert coords is not None
             read_data = {
                 tuple(key): value for key,
                 value in zip(
-                    self._fenicsx_vertices[mesh_name].get_coordinates(),
-                    read_data)}
+                    coords,
+                    raw_read_data)}
 
         else:
             pass
@@ -169,7 +189,13 @@ class Adapter:
             self.stop_last_profiling_section()
             return read_data
 
-    def read_data_at_coordinates(self, mesh_name, read_data_name, coordinates, dt):
+    def read_data_at_coordinates(
+        self,
+        mesh_name: str,
+        read_data_name: str,
+        coordinates: npt.NDArray[np.float64] | Sequence[Sequence[float]],
+        dt: float,
+    ) -> dict[tuple[float, ...], Any] | None:
         """
         Read data from preCICE at specified coordinates. This function uses the just-in-time mapping of preCICE.
 
@@ -185,10 +211,10 @@ class Adapter:
             dict: Returns a dict of coordinates as key and read data as value
         """
         self.start_profiling_section("fenicsxprecice.read_data_at_coordinates")
-        read_data = None
+        read_data: dict[tuple[float, ...], Any] | None = None
 
         if not self._empty_rank:
-            read_data = self._participant.map_and_read_data(
+            raw_read_data = self._participant.map_and_read_data(
                 mesh_name,
                 read_data_name,
                 coordinates,
@@ -196,7 +222,7 @@ class Adapter:
             )
 
             read_data = {
-                tuple(key): value for key, value in zip(coordinates, read_data)
+                tuple(key): value for key, value in zip(coordinates, raw_read_data)
             }
 
         else:
@@ -205,7 +231,7 @@ class Adapter:
         self.stop_last_profiling_section()
         return read_data
 
-    def write_data(self, mesh_name, write_data_name, write_function):
+    def write_data(self, mesh_name: str, write_data_name: str, write_function: fem.Function) -> None:
         """
         Writes data to preCICE. Depending on the dimensions of the simulation (2D-3D Coupling, 2D-2D coupling or
         Scalar/Vector write function) write_data is first converted into a format needed for preCICE.
@@ -236,9 +262,11 @@ class Adapter:
         if mesh_name in self._conversion_cache:
             write_data = convert_fenicsx_to_precice_cached(write_function, self._conversion_cache[mesh_name])
         else:
+            coords = self._fenicsx_vertices[mesh_name].get_coordinates()
+            assert coords is not None
             write_data, self._conversion_cache[mesh_name] = convert_fenicsx_to_precice(
                 write_function,
-                self._fenicsx_vertices[mesh_name].get_coordinates(),
+                coords,
                 self._digit_cutoff)
 
         self.stop_last_profiling_section()
@@ -250,7 +278,13 @@ class Adapter:
             write_data
         )
 
-    def write_data_at_coordinates(self, mesh_name, write_data_name, coordinates, write_function):
+    def write_data_at_coordinates(
+        self,
+        mesh_name: str,
+        write_data_name: str,
+        coordinates: npt.NDArray[np.float64],
+        write_function: fem.Function,
+    ) -> None:
         """
         Writes data to preCICE at the given coordinates with the just-in-time mapping of preCICE.
 
@@ -274,7 +308,12 @@ class Adapter:
 
         self._participant.write_and_map_data(mesh_name, write_data_name, coordinates, write_data)
 
-    def validate_function_space(self, function_objects, mesh_name, check_if_condition):
+    def validate_function_space(
+        self,
+        function_objects: Mapping[str, fem.Function | fem.FunctionSpace | None] | None,
+        mesh_name: str,
+        check_if_condition: bool,
+    ) -> fem.FunctionSpace | None:
         """
         Validates that all function objects provided by the user are either of type dolfinx.Function or
         dolfinx.FunctionSpace and that all function objects are defined using the same function space.
@@ -293,7 +332,7 @@ class Adapter:
         self.start_profiling_section("fenicsxprecice.validate_function_space")
 
         # get first and extract function space
-        function_space = None
+        function_space: fem.FunctionSpace | None = None
         if function_objects is None:
             return None
         else:
@@ -336,7 +375,11 @@ class Adapter:
         self.stop_last_profiling_section()
         return function_space
 
-    def initialize(self, coupling_meshes: list[CouplingMesh], precice_meshes=None):
+    def initialize(
+        self,
+        coupling_meshes: Sequence[CouplingMesh],
+        precice_meshes: Sequence[Mapping[int, npt.NDArray[np.float64] | Sequence[float]]] | None = None,
+    ) -> None:
         """
         Initializes the coupling and sets up the mesh where coupling happens in preCICE.
 
@@ -348,15 +391,11 @@ class Adapter:
             A list of dicts containing the definition of preCICE meshes for each CouplingMesh.
             A preCICE mesh is defined by a list of coordinates that from/to which preCICE maps write/read data.
             This parameter is ignored if boundary_proc_mode is ADAPTER
-
-        Returns
-        -------
-        dt : double
-            Recommended time step value from preCICE.
         """
         self.start_profiling_section("fenicsxprecice.initialize")
 
         if self.boundary_proc_mode == CouplingBoundaryInterpolation.USER:
+            assert precice_meshes is not None
             assert len(precice_meshes) == len(
                 coupling_meshes), "precice_meshes must have the same number of entries as coupling_meshes"
 
@@ -368,6 +407,7 @@ class Adapter:
             read_function_space = self.validate_function_space(
                 c_mesh.get_read_fields(), mesh_name, check_if_condition=False)
 
+            function_space: fem.FunctionSpace
             if read_function_space is None and write_function_space:
                 self._coupling_types[mesh_name] = CouplingMode.UNI_DIRECTIONAL_WRITE_COUPLING
                 assert self._config.get_write_data_names(mesh_name)  # error if empty array or None
@@ -397,11 +437,13 @@ class Adapter:
             coupling_type = self._coupling_types[mesh_name]
             if coupling_type is CouplingMode.UNI_DIRECTIONAL_READ_COUPLING or \
                     coupling_type is CouplingMode.BI_DIRECTIONAL_COUPLING:
+                assert read_function_space is not None
                 self._read_function_types[mesh_name] = determine_function_type(read_function_space)
                 self._read_function_spaces[mesh_name] = read_function_space
 
             if coupling_type is CouplingMode.UNI_DIRECTIONAL_WRITE_COUPLING or \
                     coupling_type is CouplingMode.BI_DIRECTIONAL_COUPLING:
+                assert write_function_space is not None
                 # Ensure that function spaces of read and write functions are defined using the same mesh
                 self._write_function_types[mesh_name] = determine_function_type(write_function_space)
                 self._write_function_spaces[mesh_name] = write_function_space
@@ -415,29 +457,30 @@ class Adapter:
                 ids = np.arange(len(coords))
                 self._interpolation_cells[mesh_name] = cells
             else:
+                assert precice_meshes is not None
                 ids = np.array(list(precice_meshes[idx].keys()))
                 coords = np.array(list(precice_meshes[idx].values()))
             self._fenicsx_vertices[mesh_name] = Vertices()
             self._fenicsx_vertices[mesh_name].set_ids(ids)
             self._fenicsx_vertices[mesh_name].set_coordinates(coords)
 
-            if len(self._fenicsx_vertices[mesh_name].get_coordinates()) > 0:
+            if len(coords) > 0:
                 # Set up mesh in preCICE
                 if self._fenicsx_dims == 2:
                     self._precice_vertex_ids[mesh_name] = self._participant.set_mesh_vertices(
-                        mesh_name, self._fenicsx_vertices[mesh_name].get_coordinates()[
-                            :, :2])  # give preCICE only 2D coordinates
+                        mesh_name, coords[:, :2])  # give preCICE only 2D coordinates
                 else:
                     self._precice_vertex_ids[mesh_name] = self._participant.set_mesh_vertices(
-                        mesh_name, self._fenicsx_vertices[mesh_name].get_coordinates())
+                        mesh_name, coords)
 
-            if self._fenicsx_vertices[mesh_name].get_ids().size > 0:
+            if ids.size > 0:
                 self._empty_rank = False
             else:
                 print("Rank {} has no part of coupling boundary.".format(self._comm.Get_rank()))
 
             # Ensure that function spaces of read and write functions use the same mesh
             if coupling_type is CouplingMode.BI_DIRECTIONAL_COUPLING:
+                assert write_function_space is not None
                 assert (self._read_function_spaces[mesh_name].mesh is write_function_space.mesh
                         ), "read_function_space and write_object need to be defined using the same mesh"
 
@@ -445,9 +488,10 @@ class Adapter:
                 raise Exception("Dimension of preCICE setup and FEniCSx do not match")
 
             if self._participant.requires_initial_data():
-                if c_mesh.get_write_fields() is not None:
-                    for write_data_name in c_mesh.get_write_fields():
-                        write_function = c_mesh.get_write_fields()[write_data_name]
+                write_fields = c_mesh.get_write_fields()
+                if write_fields is not None:
+                    for write_data_name in write_fields:
+                        write_function = write_fields[write_data_name]
                         if not isinstance(write_function, fem.Function):
                             raise Exception(
                                 "preCICE requires you to write initial data. Please provide a write_function to initialize(...)")
@@ -456,7 +500,7 @@ class Adapter:
         self.stop_last_profiling_section()
         self._participant.initialize()
 
-    def store_checkpoint(self, payload, t, n):
+    def store_checkpoint(self, payload: fem.Function, t: float, n: int) -> None:
         """
         Defines an object of class SolverState which stores the current state of the variable and the time stamp.
 
@@ -478,7 +522,7 @@ class Adapter:
         assert (my_u != payload)
         self._checkpoint = SolverState(my_u, t, n)
 
-    def retrieve_checkpoint(self):
+    def retrieve_checkpoint(self) -> tuple[fem.Function, float, int]:
         """
         Resets the FEniCSx participant state to the state of the stored checkpoint.
 
@@ -492,10 +536,11 @@ class Adapter:
             Current time window (iteration) number.
         """
         assert (not self.is_time_window_complete())
+        assert self._checkpoint is not None
         logger.debug("Restore solver state")
         return self._checkpoint.get_state()
 
-    def advance(self, dt):
+    def advance(self, dt: float) -> float:
         """
         Advances coupling in preCICE.
 
@@ -514,10 +559,10 @@ class Adapter:
             Maximum length of timestep to be computed by solver.
         """
         self._first_advance_done = True
-        max_dt = self._participant.advance(dt)
+        max_dt: float = self._participant.advance(dt)
         return max_dt
 
-    def finalize(self):
+    def finalize(self) -> None:
         """
         Finalizes the coupling via preCICE and the adapter. To be called at the end of the simulation.
 
@@ -527,7 +572,7 @@ class Adapter:
         """
         self._participant.finalize()
 
-    def get_participant_name(self):
+    def get_participant_name(self) -> str:
         """
         Returns
         -------
@@ -536,7 +581,7 @@ class Adapter:
         """
         return self._config.get_participant_name()
 
-    def is_coupling_ongoing(self):
+    def is_coupling_ongoing(self) -> bool:
         """
         Checks if the coupled simulation is still ongoing.
 
@@ -549,9 +594,9 @@ class Adapter:
         tag : bool
             True if coupling is still going on and False if coupling has finished.
         """
-        return self._participant.is_coupling_ongoing()
+        return bool(self._participant.is_coupling_ongoing())
 
-    def is_time_window_complete(self):
+    def is_time_window_complete(self) -> bool:
         """
         Tag to check if implicit iteration has converged.
 
@@ -564,18 +609,23 @@ class Adapter:
         tag : bool
             True if implicit coupling in the time window has converged and False if not converged yet.
         """
-        return self._participant.is_time_window_complete()
+        return bool(self._participant.is_time_window_complete())
 
-    def get_max_time_step_size(self):
-        return self._participant.get_max_time_step_size()
+    def get_max_time_step_size(self) -> float:
+        max_dt: float = self._participant.get_max_time_step_size()
+        return max_dt
 
-    def requires_writing_checkpoint(self):
-        return self._participant.requires_writing_checkpoint()
+    def requires_writing_checkpoint(self) -> bool:
+        return bool(self._participant.requires_writing_checkpoint())
 
-    def requires_reading_checkpoint(self):
-        return self._participant.requires_reading_checkpoint()
+    def requires_reading_checkpoint(self) -> bool:
+        return bool(self._participant.requires_reading_checkpoint())
 
-    def set_mesh_access_region(self, mesh_name, access_region):
+    def set_mesh_access_region(
+        self,
+        mesh_name: str,
+        access_region: Sequence[Sequence[float]] | npt.NDArray[np.float64],
+    ) -> None:
         """
         Defines the access region for the just-in-time mapping.
 
@@ -591,17 +641,17 @@ class Adapter:
                     len(access_region)))
         if len(access_region[0]) != len(access_region[1]):
             raise Exception("The dimensions of the given points are not the same.")
-        ar = [0] * (len(access_region[0]) * 2)
+        ar: list[float] = [0.0] * (len(access_region[0]) * 2)
         for idx, v in enumerate(access_region[0]):
-            ar[idx * 2] = v
+            ar[idx * 2] = float(v)
         for idx, v in enumerate(access_region[1]):
-            ar[1 + idx * 2] = v
+            ar[1 + idx * 2] = float(v)
 
         self.stop_last_profiling_section()
 
         self._participant.set_mesh_access_region(mesh_name, ar)
 
-    def start_profiling_section(self, event_name):
+    def start_profiling_section(self, event_name: str) -> None:
         """
         Starts a profiling section in preCICE with the given event name.
 
@@ -609,10 +659,10 @@ class Adapter:
         ----------
             event_name: Name of the profiling section.
         """
-        return self._participant.start_profiling_section(event_name)
+        self._participant.start_profiling_section(event_name)
 
-    def stop_last_profiling_section(self):
+    def stop_last_profiling_section(self) -> None:
         """
         Stops the last profiling section started in preCICE.
         """
-        return self._participant.stop_last_profiling_section()
+        self._participant.stop_last_profiling_section()

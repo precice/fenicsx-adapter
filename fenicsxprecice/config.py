@@ -2,8 +2,11 @@
 This is the configuration module of adapter
 """
 
+from __future__ import annotations
+
 import json
 import os
+from typing import Any
 from preciceadapterschema import validate
 
 
@@ -14,15 +17,15 @@ class Config:
     can be accessed by provided getter functions.
     """
 
-    def __init__(self, adapter_config_filename):
+    def __init__(self, adapter_config_filename: str) -> None:
 
-        self._config_file_name = None
-        self._participant_name = None
-        self._meshes = {}
+        self._config_file_name: str = ""
+        self._participant_name: str = ""
+        self._meshes: dict[str, dict[str, Any]] = {}
 
         self.read_json(adapter_config_filename)
 
-    def read_json(self, adapter_config_filename):
+    def read_json(self, adapter_config_filename: str) -> None:
         """
         Reads JSON adapter configuration file and saves the data to the respective instance attributes.
 
@@ -32,13 +35,13 @@ class Config:
             Name of the JSON configuration file
         """
 
-        def has_duplicate_data_field_name(l: list, key: str):
+        def has_duplicate_data_field_name(l: list[dict[str, Any]], key: str) -> bool:
             """Checks if the given list of dicts has duplicate values for the same key
 
             Returns:
                 bool: True, if the list has a duplicate
             """
-            visited_names = set()
+            visited_names: set[Any] = set()
             for data_field in l:
                 if data_field[key] in visited_names:
                     return True
@@ -77,13 +80,13 @@ class Config:
 
         read_file.close()
 
-    def get_config_file_name(self):
+    def get_config_file_name(self) -> str:
         return self._config_file_name
 
-    def get_participant_name(self):
+    def get_participant_name(self) -> str:
         return self._participant_name
 
-    def get_read_data_names(self, mesh_name):
+    def get_read_data_names(self, mesh_name: str) -> list[str]:
         """
         Parameters
         ----------
@@ -92,7 +95,7 @@ class Config:
         """
         return [read_fields["name"] for read_fields in self._meshes[mesh_name]["read_data"]]
 
-    def get_write_data_names(self, mesh_name):
+    def get_write_data_names(self, mesh_name: str) -> list[str]:
         """
         Parameters
         ----------

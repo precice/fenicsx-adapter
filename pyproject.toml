@@ -35,6 +35,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["sympy"]
+dev = ["mypy"]
 
 [project.urls]
 Homepage = "https://github.com/precice/fenicsx-adapter"
@@ -45,5 +46,29 @@ Repository = "https://github.com/precice/fenicsx-adapter"
 packages = ["fenicsxprecice"]
 zip-safe = false
 
+[tool.setuptools.package-data]
+fenicsxprecice = ["py.typed"]
+
 [tool.setuptools-git-versioning]
 enabled = true
+
+[tool.mypy]
+python_version = "3.10"
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = [
+    "dolfinx",
+    "mpi4py",
+    "numpy",
+    "numpy.*",
+    "precice",
+    "preciceadapterschema",
+]
+ignore_missing_imports = true

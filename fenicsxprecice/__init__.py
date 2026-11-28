@@ -1,3 +1,6 @@
+from __future__ import annotations
+
+import sys
 import warnings
 
 try:
@@ -9,12 +12,12 @@ except ModuleNotFoundError:
 from .fenicsxprecice import Adapter
 from .coupling_mesh import CouplingMesh
 
-try:
+if sys.version_info >= (3, 8):
     from importlib.metadata import version
-except ImportError:
-    # Python < 3.8
+else:
     from importlib_metadata import version
 
+__version__: str
 try:
     __version__ = version("fenicsxprecice")
 except Exception:
