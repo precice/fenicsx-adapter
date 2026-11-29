@@ -289,7 +289,8 @@ def convert_fenicsx_to_precice(fenicsx_function, local_coords, digit_cutoff):
             # -> find midpoint to closest cell
             closest_midpoint_cell = msh.compute_midpoints(mesh, mesh.topology.dim, np.array([closest_cell_idx]))[0]
             # in each direction, digit_cutoff defines on how much the point has been shifted
-            # -> move it in the direction of midpoint cell by at max. this amount, so, in each direction maximal 1e-digit_cutoff
+            # -> move it in the direction of midpoint cell by at max. this amount, so, in each direction maximal
+            # 1e-digit_cutoff
             direction = closest_midpoint_cell - point
             direction = np.sign(direction) * (10**(-digit_cutoff))
             moved_point = point + direction
@@ -312,7 +313,8 @@ def get_fenicsx_interpolation_points(
         comm: MPI.Comm,
         digit_cutoff: int):
     """
-    Determines the interpolation points FEniCSx needs to interpolate the coupling boundary and the coordinates for the preCICE mesh.
+    Determines the interpolation points FEniCSx needs to interpolate the coupling boundary and the coordinates for the
+    preCICE mesh.
 
     Parameters
     ----------
@@ -328,7 +330,8 @@ def get_fenicsx_interpolation_points(
     Returns
     -------
     (ndarray, list, dict):
-        Returns a triplet of (interpolation coordinates, interpolation cells, function values to be sent to other MPI ranks)
+        Returns a triplet of (interpolation coordinates, interpolation cells, function values to be sent to other MPI
+        ranks)
     """
     comm_size = comm.Get_size()
     comm_rank = comm.Get_rank()
@@ -379,8 +382,8 @@ def get_fenicsx_interpolation_points(
     else:
         interpolation_coordinates = set()
 
-    # to avoid creating an ill-posed mapping problem for preCICE (especially RBF mapping), equal coordinates used by multiple MPI ranks
-    # must be determined and removed by all but one MPI rank.
+    # to avoid creating an ill-posed mapping problem for preCICE (especially RBF mapping), equal coordinates used by
+    # multiple MPI ranks must be determined and removed by all but one MPI rank.
 
     # rule: if rankA and rankB use coordinate x and rankA < rankB, rankA keeps
     # x and rankB discards the coordinate, else rankB keeps x
@@ -437,7 +440,8 @@ def interpolate_boundary_function(
     function_type: FunctionType
         Type of the function that needs to be interpolated
     values_to_send: dict
-        A dict of (rank: coordinates) that defines which function values at which coordinates must be sent to the corresponding rank
+        A dict of (rank: coordinates) that defines which function values at which coordinates must be sent to the
+        corresponding rank
     boundary_function: fem.Function
         The function that should be interpolated
     boundary_cells: list

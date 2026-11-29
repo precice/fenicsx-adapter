@@ -20,3 +20,12 @@ jobs:
       - name: Fail if autopep8 made changes
         if: ${{ steps.autopep8.outputs.exit-code == 2 }}
         run: exit 1
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+      - name: Check remaining PEP 8 rules with pycodestyle
+        run: |
+          python -m pip install --disable-pip-version-check pycodestyle
+          # pycodestyle --ignore replaces its default ignores, so keep them alongside E402
+          pycodestyle --ignore=E121,E123,E126,E226,E24,E402,E704,W503,W504 --max-line-length=120 .

@@ -7,7 +7,13 @@ from .config import Config
 import logging
 import precice
 from .adapter_core import FunctionType, CouplingMode, Vertices, CouplingBoundaryInterpolation
-from .adapter_core import determine_function_type, convert_fenicsx_to_precice, convert_fenicsx_to_precice_cached, get_fenicsx_interpolation_points, interpolate_boundary_function
+from .adapter_core import (
+    determine_function_type,
+    convert_fenicsx_to_precice,
+    convert_fenicsx_to_precice_cached,
+    get_fenicsx_interpolation_points,
+    interpolate_boundary_function,
+)
 from .solverstate import SolverState
 from .coupling_mesh import CouplingMesh
 from dolfinx import fem
@@ -48,10 +54,12 @@ class Adapter:
         adapter_config_filename : string
             Name of the JSON adapter configuration file (to be provided by the user)
         boundary_processing_mode: CoulpingBoundaryInterpolation
-            If set to ADAPTER, the user lets the adapter take care of defining the preCICE mesh and updating the coupling boundary functions.
+            If set to ADAPTER, the user lets the adapter take care of defining the preCICE mesh and updating the
+            coupling boundary functions.
             If set to USER, the user needs to define the preCICE mesh and gets raw data from preCICE
         digit_cutoff: int
-            Specifies at which decimal place the coordinates are rounded. If boundary_processing_mode is set to USER, this variable is ignored
+            Specifies at which decimal place the coordinates are rounded. If boundary_processing_mode is set to USER,
+            this variable is ignored
         """
 
         self._config = Config(adapter_config_filename)
@@ -311,7 +319,8 @@ class Adapter:
                                     "dolfinx.functions.functionspace.FunctionSpace".format(mesh_name))
                 else:
                     raise Exception(
-                        "A given object of {} is not of type dolfinx.functions.functionspace.FunctionSpace".format(mesh_name))
+                        "A given object of {} is not of type "
+                        "dolfinx.functions.functionspace.FunctionSpace".format(mesh_name))
 
         if function_space is None and len(function_objects) > 1:
             raise Exception("Invalid argument provided: At least one write function space is defined as None,"
@@ -331,7 +340,8 @@ class Adapter:
                                     "dolfinx.functions.functionspace.FunctionSpace".format(mesh_name))
                 else:
                     raise Exception(
-                        "A given object of {} is not of type dolfinx.functions.functionspace.FunctionSpace".format(mesh_name))
+                        "A given object of {} is not of type "
+                        "dolfinx.functions.functionspace.FunctionSpace".format(mesh_name))
 
         self.stop_last_profiling_section()
         return function_space
@@ -450,7 +460,8 @@ class Adapter:
                         write_function = c_mesh.get_write_fields()[write_data_name]
                         if not isinstance(write_function, fem.Function):
                             raise Exception(
-                                "preCICE requires you to write initial data. Please provide a write_function to initialize(...)")
+                                "preCICE requires you to write initial data. "
+                                "Please provide a write_function to initialize(...)")
                         self.write_data(mesh_name, write_data_name, write_function)
 
         self.stop_last_profiling_section()
