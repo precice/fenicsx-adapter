@@ -7,7 +7,8 @@ class CouplingMesh:
             mesh_name (string): Name of the mesh
             coupling_boundary (function): function describing the coupling boundary
             read_fields (dict, optional): A dict mapping a read data field name to a function space. Defaults to None.
-            write_fields (dict, optional): A dict mapping a write data field name to a function or function space. Defaults to None.
+            write_fields (dict, optional): A dict mapping a write data field name to a function or function space.
+                Defaults to None.
         """
         self._mesh_name = mesh_name
         self._coupling_boundary = coupling_boundary

@@ -32,14 +32,14 @@ class Config:
             Name of the JSON configuration file
         """
 
-        def has_duplicate_data_field_name(l: list, key: str):
+        def has_duplicate_data_field_name(data_fields: list, key: str):
             """Checks if the given list of dicts has duplicate values for the same key
 
             Returns:
                 bool: True, if the list has a duplicate
             """
             visited_names = set()
-            for data_field in l:
+            for data_field in data_fields:
                 if data_field[key] in visited_names:
                     return True
                 visited_names.add(data_field[key])
